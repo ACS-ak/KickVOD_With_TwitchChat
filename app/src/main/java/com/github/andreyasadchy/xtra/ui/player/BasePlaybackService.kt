@@ -61,6 +61,7 @@ abstract class BasePlaybackService : LifecycleService() {
     var loaded = false
 
     var isKickVodActive = false
+    var isKickDvrActive = false
     var kickVodUrl: String? = null
     var kickVodCookie: String? = null
     var chatOffsetMs: Long = 0L

@@ -11,6 +11,7 @@
         android:padding="16dp">
 
         <TextView
+            android:id="@+id/kickDialogTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/kick_vod_title"
@@ -23,10 +24,11 @@
             android:layout_marginTop="4dp"
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?android:attr/textColorSecondary"
-            tools:text="Playing Twitch VOD" />
+            tools:text="Currently playing Twitch VOD video" />
 
-        <!-- Section 1: Auto-find Kick VODs by channel -->
+        <!-- Channel Input -->
         <TextView
+            android:id="@+id/kickChannelSectionLabel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
@@ -59,6 +61,39 @@
                 android:text="@string/kick_find_vods_button" />
         </LinearLayout>
 
+        <!-- Live Stream Action Buttons (shown when opened from a live Twitch stream) -->
+        <LinearLayout
+            android:id="@+id/kickLiveActionsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <Button
+                android:id="@+id/loadKickLiveDvrButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/kick_live_dvr_button" />
+
+            <Button
+                android:id="@+id/loadKickLiveRealtimeButton"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/kick_live_realtime_button" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/kick_live_dvr_hint"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?android:attr/textColorSecondary" />
+        </LinearLayout>
+
         <ProgressBar
             android:id="@+id/kickLoadingProgress"
             style="?android:attr/progressBarStyleSmall"
@@ -78,7 +113,7 @@
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?android:attr/textColorSecondary"
             android:visibility="gone"
-            tools:text="Loading Kick VODs..."
+            tools:text="Loading Kick stream…"
             tools:visibility="visible" />
 
         <LinearLayout
@@ -88,7 +123,7 @@
             android:layout_marginTop="8dp"
             android:orientation="vertical" />
 
-        <!-- Section 2: Paste Kick VOD URL or direct .m3u8 -->
+        <!-- Manual URL Paste -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -121,103 +156,110 @@
                 android:text="@string/kick_load_button" />
         </LinearLayout>
 
-        <!-- Section 3: Twitch Chat Sync Offset -->
-        <TextView
+        <!-- Twitch VOD Chat Sync Offset (shown in VOD mode) -->
+        <LinearLayout
+            android:id="@+id/chatSyncSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/kick_chat_sync_label"
-            android:textAppearance="?attr/textAppearanceLabelLarge" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/chatOffsetValueText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            tools:text="Chat offset: 00:00:00" />
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
+            <TextView
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:text="@string/kick_chat_sync_label"
+                android:textAppearance="?attr/textAppearanceLabelLarge" />
 
-                <Button
-                    android:id="@+id/offsetMinus30"
-                    style="?attr/materialButtonOutlinedStyle"
+            <TextView
+                android:id="@+id/chatOffsetValueText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                tools:text="Chat offset: 00:00:00" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="-30s" />
+                    android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/offsetMinus5"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="-5s" />
+                    <Button
+                        android:id="@+id/offsetMinus30"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="-30s" />
 
-                <Button
-                    android:id="@+id/offsetMinus1"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="-1s" />
+                    <Button
+                        android:id="@+id/offsetMinus5"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="-5s" />
 
-                <Button
-                    android:id="@+id/offsetReset"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="0s" />
+                    <Button
+                        android:id="@+id/offsetMinus1"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="-1s" />
 
-                <Button
-                    android:id="@+id/offsetPlus1"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="+1s" />
+                    <Button
+                        android:id="@+id/offsetReset"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="0s" />
 
-                <Button
-                    android:id="@+id/offsetPlus5"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="+5s" />
+                    <Button
+                        android:id="@+id/offsetPlus1"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="+1s" />
 
-                <Button
-                    android:id="@+id/offsetPlus30"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="+30s" />
-            </LinearLayout>
-        </HorizontalScrollView>
+                    <Button
+                        android:id="@+id/offsetPlus5"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="+5s" />
+
+                    <Button
+                        android:id="@+id/offsetPlus30"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="+30s" />
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
 
         <Button
             android:id="@+id/switchBackToTwitchButton"
@@ -229,7 +271,7 @@
             android:visibility="gone"
             tools:visibility="visible" />
 
-        <!-- Hidden WebView used to pass Cloudflare and sniff Kick .m3u8 URLs -->
+        <!-- Hidden WebView used to clear Cloudflare and resolve Kick API/m3u8 -->
         <WebView
             android:id="@+id/kickResolverWebView"
             android:layout_width="1dp"

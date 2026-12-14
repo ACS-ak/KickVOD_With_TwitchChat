@@ -61,7 +61,7 @@ class ExoPlayerFragment : PlayerFragment() {
                     binding.playerControls.playPause.visibility = View.VISIBLE
                 } else {
                     binding.playerControls.playPause.setImageResource(R.drawable.baseline_pause_black_48)
-                    if (playbackService?.type == BasePlaybackService.STREAM && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
+                    if (playbackService?.type == BasePlaybackService.STREAM && playbackService?.isKickDvrActive != true && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
                         binding.playerControls.playPause.visibility = View.GONE
                     }
                 }
@@ -81,7 +81,7 @@ class ExoPlayerFragment : PlayerFragment() {
                     binding.playerControls.playPause.visibility = View.VISIBLE
                 } else {
                     binding.playerControls.playPause.setImageResource(R.drawable.baseline_pause_black_48)
-                    if (playbackService?.type == BasePlaybackService.STREAM && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
+                    if (playbackService?.type == BasePlaybackService.STREAM && playbackService?.isKickDvrActive != true && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
                         binding.playerControls.playPause.visibility = View.GONE
                     }
                 }
@@ -99,7 +99,7 @@ class ExoPlayerFragment : PlayerFragment() {
                     binding.playerControls.playPause.visibility = View.VISIBLE
                 } else {
                     binding.playerControls.playPause.setImageResource(R.drawable.baseline_pause_black_48)
-                    if (playbackService?.type == BasePlaybackService.STREAM && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
+                    if (playbackService?.type == BasePlaybackService.STREAM && playbackService?.isKickDvrActive != true && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
                         binding.playerControls.playPause.visibility = View.GONE
                     }
                 }
@@ -306,7 +306,7 @@ class ExoPlayerFragment : PlayerFragment() {
                             binding.playerControls.playPause.visibility = View.VISIBLE
                         } else {
                             binding.playerControls.playPause.setImageResource(R.drawable.baseline_pause_black_48)
-                            if (playbackService?.type == BasePlaybackService.STREAM && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
+                            if (playbackService?.type == BasePlaybackService.STREAM && playbackService?.isKickDvrActive != true && !requireContext().prefs().getBoolean(C.PLAYER_PAUSE, false)) {
                                 binding.playerControls.playPause.visibility = View.GONE
                             }
                         }
@@ -370,7 +370,15 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun seekToLivePosition() {
-        playbackService?.seekToDefaultPosition()
+        val service = playbackService
+        if (service?.isKickDvrActive == true) {
+            val dur = service.player?.duration?.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+            if (dur != null) {
+                service.seekTo((dur - 2000L).coerceAtLeast(0L))
+                return
+            }
+        }
+        service?.seekToDefaultPosition()
     }
 
     override fun setPlaybackSpeed(speed: Float) {
@@ -538,27 +546,41 @@ class ExoPlayerFragment : PlayerFragment() {
         playbackService?.changeQuality(selectedQuality)
     }
 
-    override fun switchToKickVod(m3u8Url: String, cookie: String?, kickCreatedAtMs: Long?) {
-        val twitchCreatedAtMs = KickVodDialog.parseTimestampMs(playbackService?.createdAt)
+    override fun switchToKickStream(
+        m3u8Url: String,
+        cookie: String?,
+        kickCreatedAtMs: Long?,
+        isDvr: Boolean,
+        startAtBeginning: Boolean,
+    ) {
+        val isLive = playbackService?.type == BasePlaybackService.STREAM
+        val twitchCreatedAtMs = if (!isLive) KickVodDialog.parseTimestampMs(playbackService?.createdAt) else null
         val autoOffsetMs = if (kickCreatedAtMs != null && twitchCreatedAtMs != null) {
             kickCreatedAtMs - twitchCreatedAtMs
         } else {
             null
         }
-        playbackService?.switchToKickVod(m3u8Url, cookie, autoOffsetMs)
-        val chatPos = (autoOffsetMs ?: playbackService?.chatOffsetMs ?: 0L).coerceAtLeast(0L)
-        chatFragment?.updatePosition(chatPos)
-        val toastMsg = if (autoOffsetMs != null) {
-            getString(R.string.kick_switched_with_offset_toast, KickVodDialog.formatOffset(autoOffsetMs))
-        } else {
-            getString(R.string.kick_switched_toast)
+        playbackService?.switchToKickStream(m3u8Url, cookie, autoOffsetMs, isDvr, startAtBeginning)
+        updateKickDvrControls(enableDvrControls = isDvr)
+        if (!isLive) {
+            val chatPos = (autoOffsetMs ?: playbackService?.chatOffsetMs ?: 0L).coerceAtLeast(0L)
+            chatFragment?.updatePosition(chatPos)
+        }
+        val toastMsg = when {
+            isLive && isDvr -> getString(R.string.kick_switched_live_dvr_toast)
+            isLive -> getString(R.string.kick_switched_live_toast)
+            autoOffsetMs != null -> getString(R.string.kick_switched_with_offset_toast, KickVodDialog.formatOffset(autoOffsetMs))
+            else -> getString(R.string.kick_switched_toast)
         }
         Toast.makeText(requireContext(), toastMsg, Toast.LENGTH_LONG).show()
     }
 
-    override fun switchBackToTwitchVod() {
-        playbackService?.switchBackToTwitchVod()
-        chatFragment?.updatePosition(getCurrentPosition() ?: 0L)
+    override fun switchBackToTwitch() {
+        playbackService?.switchBackToTwitch()
+        updateKickDvrControls(enableDvrControls = false)
+        if (playbackService?.type != BasePlaybackService.STREAM) {
+            chatFragment?.updatePosition(getCurrentPosition() ?: 0L)
+        }
         Toast.makeText(requireContext(), R.string.kick_switched_back_toast, Toast.LENGTH_SHORT).show()
     }
 

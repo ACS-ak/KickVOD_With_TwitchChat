@@ -134,8 +134,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     open fun getCurrentPosition(): Long? = null
     open fun getChatCurrentPosition(): Long? = getCurrentPosition()?.let { (it + (playbackService?.chatOffsetMs ?: 0L)).coerceAtLeast(0L) }
-    open fun switchToKickVod(m3u8Url: String, cookie: String?, kickCreatedAtMs: Long?) {}
-    open fun switchBackToTwitchVod() {}
+    open fun switchToKickStream(m3u8Url: String, cookie: String?, kickCreatedAtMs: Long?, isDvr: Boolean, startAtBeginning: Boolean) {}
+    open fun switchBackToTwitch() {}
     open fun getCurrentSpeed(): Float? = null
     open fun getCurrentVolume(): Float? = null
     open fun getTotalDuration(): Long? = null
@@ -908,6 +908,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     position.visibility = View.GONE
                     progressBar.visibility = View.GONE
                     duration.visibility = View.GONE
+                    if (playbackService?.isKickDvrActive == true) {
+                        updateKickDvrControls(true)
+                    }
                     updateStreamInfo(
                         playbackService?.title,
                         playbackService?.gameId,
@@ -1251,7 +1254,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                         fullscreen.setOnClickListener {
                             showController(force = true)
                             requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
                         }
                     }
                     if (requireContext().prefs().getBoolean(C.PLAYER_ASPECT, true)) {
@@ -1391,6 +1394,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     fun isKickVodActive(): Boolean = playbackService?.isKickVodActive == true
 
+    fun isKickDvrActive(): Boolean = playbackService?.isKickDvrActive == true
+
     fun getChatOffsetMs(): Long = playbackService?.chatOffsetMs ?: 0L
 
     fun adjustChatOffset(deltaMs: Long) {
@@ -1407,11 +1412,45 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         chatFragment?.updatePosition(targetPos)
     }
 
+    fun updateKickDvrControls(enableDvrControls: Boolean) {
+        if (_binding == null || playbackService?.type != BasePlaybackService.STREAM) return
+        with(binding.playerControls) {
+            if (enableDvrControls) {
+                rewind.visibility = View.VISIBLE
+                fastForward.visibility = View.VISIBLE
+                position.visibility = View.VISIBLE
+                progressBar.visibility = View.VISIBLE
+                duration.visibility = View.VISIBLE
+                playPause.visibility = View.VISIBLE
+                seekLive.visibility = View.VISIBLE
+                seekLive.setOnClickListener {
+                    showController(force = true)
+                    seekToLivePosition()
+                }
+                speed.visibility = View.VISIBLE
+                speed.setOnClickListener {
+                    showController(force = true)
+                    showSpeedDialog()
+                }
+                updateProgress()
+            } else {
+                rewind.visibility = View.GONE
+                fastForward.visibility = View.GONE
+                position.visibility = View.GONE
+                progressBar.visibility = View.GONE
+                duration.visibility = View.GONE
+                speed.visibility = View.GONE
+            }
+        }
+    }
+
     fun showKickVodDialog() {
         KickVodDialog.newInstance(
             channelLogin = playbackService?.channelLogin,
             twitchCreatedAt = playbackService?.createdAt,
             isKickActive = playbackService?.isKickVodActive == true,
+            isKickDvr = playbackService?.isKickDvrActive == true,
+            isLiveStream = playbackService?.type == BasePlaybackService.STREAM,
             chatOffsetMs = playbackService?.chatOffsetMs ?: 0L,
         ).show(childFragmentManager, "closeOnPip")
     }
@@ -2111,7 +2150,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 val activity = requireActivity()
                 activity.lifecycleScope.launch {
                     delay(500.milliseconds)
-                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
                 }
             }
         }

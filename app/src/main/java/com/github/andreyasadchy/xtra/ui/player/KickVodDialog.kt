@@ -31,6 +31,8 @@ class KickVodDialog : BottomSheetDialogFragment() {
         private const val ARG_CHANNEL_LOGIN = "channel_login"
         private const val ARG_TWITCH_CREATED_AT = "twitch_created_at"
         private const val ARG_IS_KICK_ACTIVE = "is_kick_active"
+        private const val ARG_IS_KICK_DVR = "is_kick_dvr"
+        private const val ARG_IS_LIVE_STREAM = "is_live_stream"
         private const val ARG_CHAT_OFFSET_MS = "chat_offset_ms"
 
         const val DESKTOP_USER_AGENT =
@@ -40,6 +42,8 @@ class KickVodDialog : BottomSheetDialogFragment() {
             channelLogin: String?,
             twitchCreatedAt: String?,
             isKickActive: Boolean,
+            isKickDvr: Boolean,
+            isLiveStream: Boolean,
             chatOffsetMs: Long,
         ): KickVodDialog {
             return KickVodDialog().apply {
@@ -47,6 +51,8 @@ class KickVodDialog : BottomSheetDialogFragment() {
                     putString(ARG_CHANNEL_LOGIN, channelLogin)
                     putString(ARG_TWITCH_CREATED_AT, twitchCreatedAt)
                     putBoolean(ARG_IS_KICK_ACTIVE, isKickActive)
+                    putBoolean(ARG_IS_KICK_DVR, isKickDvr)
+                    putBoolean(ARG_IS_LIVE_STREAM, isLiveStream)
                     putLong(ARG_CHAT_OFFSET_MS, chatOffsetMs)
                 }
             }
@@ -65,12 +71,26 @@ class KickVodDialog : BottomSheetDialogFragment() {
             if (raw.isNullOrBlank()) return null
             val trimmed = raw.trim()
             Instant.parseOrNull(trimmed)?.toEpochMilliseconds()?.takeIf { it > 0L }?.let { return it }
-            // Kick often returns "YYYY-MM-DD HH:MM:SS" in UTC
             val isoCandidate = trimmed.replace(" ", "T").let {
                 if (it.endsWith("Z") || it.contains("+")) it else "${it}Z"
             }
             return Instant.parseOrNull(isoCandidate)?.toEpochMilliseconds()?.takeIf { it > 0L }
         }
+
+        fun extractChannelSlugFromUrl(url: String): String? {
+            val regex = Regex("""https?://(?:www\.)?kick\.com/([a-zA-Z0-9_-]+)(?:/|$|\?)""", RegexOption.IGNORE_CASE)
+            val match = regex.find(url) ?: return null
+            val slug = match.groupValues[1].lowercase()
+            return if (slug in setOf("categories", "browse", "following", "video", "videos", "api")) null else slug
+        }
+    }
+
+    private enum class ResolverMode {
+        NONE,
+        FETCH_VOD_LIST,
+        FETCH_LIVE_DVR,
+        FETCH_LIVE_REALTIME,
+        SNIFF_PAGE_M3U8,
     }
 
     private data class KickVodItem(
@@ -79,6 +99,7 @@ class KickVodDialog : BottomSheetDialogFragment() {
         val createdAtRaw: String?,
         val createdAtMs: Long?,
         val durationMs: Long,
+        val isLive: Boolean,
         val sourceUrl: String?,
         val watchUrl: String,
     )
@@ -86,11 +107,13 @@ class KickVodDialog : BottomSheetDialogFragment() {
     private var _binding: DialogKickVodBinding? = null
     private val binding get() = _binding!!
 
+    private var isLiveStream = false
     private var twitchCreatedAtMs: Long? = null
-    private var resolvingM3u8 = false
+    private var resolverMode = ResolverMode.NONE
     private var pendingKickCreatedAtMs: Long? = null
     private var pendingChannelSlug: String? = null
-    private var fetchingChannelVods = false
+    private var pendingIsDvr = false
+    private var pendingStartAtBeginning = true
     private var resolvedAlready = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -109,15 +132,41 @@ class KickVodDialog : BottomSheetDialogFragment() {
         val channelLogin = args.getString(ARG_CHANNEL_LOGIN).orEmpty()
         twitchCreatedAtMs = parseTimestampMs(args.getString(ARG_TWITCH_CREATED_AT))
         val isKickActive = args.getBoolean(ARG_IS_KICK_ACTIVE, false)
+        val isKickDvr = args.getBoolean(ARG_IS_KICK_DVR, false)
+        isLiveStream = args.getBoolean(ARG_IS_LIVE_STREAM, false)
         val initialOffset = args.getLong(ARG_CHAT_OFFSET_MS, 0L)
 
         with(binding) {
             kickChannelInput.setText(channelLogin)
-            kickStatusText.text = getString(
-                if (isKickActive) R.string.kick_status_active else R.string.kick_status_twitch
-            )
+
+            if (isLiveStream) {
+                kickDialogTitle.setText(R.string.kick_live_title)
+                kickChannelSectionLabel.setText(R.string.kick_live_channel_label)
+                findKickVodsButton.visibility = View.GONE
+                kickLiveActionsContainer.visibility = View.VISIBLE
+                chatSyncSection.visibility = View.GONE
+                kickStatusText.text = getString(
+                    when {
+                        isKickActive && isKickDvr -> R.string.kick_status_live_dvr_active
+                        isKickActive -> R.string.kick_status_live_active
+                        else -> R.string.kick_status_twitch_live
+                    }
+                )
+                switchBackToTwitchButton.setText(R.string.kick_switch_back_twitch_live)
+            } else {
+                kickDialogTitle.setText(R.string.kick_vod_title)
+                kickChannelSectionLabel.setText(R.string.kick_find_vods_label)
+                findKickVodsButton.visibility = View.VISIBLE
+                kickLiveActionsContainer.visibility = View.GONE
+                chatSyncSection.visibility = View.VISIBLE
+                kickStatusText.text = getString(
+                    if (isKickActive) R.string.kick_status_active else R.string.kick_status_twitch
+                )
+                switchBackToTwitchButton.setText(R.string.kick_switch_back_twitch)
+                updateOffsetText(initialOffset)
+            }
+
             switchBackToTwitchButton.visibility = if (isKickActive) View.VISIBLE else View.GONE
-            updateOffsetText(initialOffset)
 
             setupResolverWebView(kickResolverWebView)
 
@@ -126,7 +175,25 @@ class KickVodDialog : BottomSheetDialogFragment() {
                 if (slug.isBlank()) {
                     Toast.makeText(requireContext(), R.string.kick_enter_channel_toast, Toast.LENGTH_SHORT).show()
                 } else {
-                    fetchChannelVods(slug)
+                    startChannelRequest(slug, ResolverMode.FETCH_VOD_LIST, getString(R.string.kick_fetching_vods, slug))
+                }
+            }
+
+            loadKickLiveDvrButton.setOnClickListener {
+                val slug = kickChannelInput.text?.toString()?.trim()?.lowercase().orEmpty()
+                if (slug.isBlank()) {
+                    Toast.makeText(requireContext(), R.string.kick_enter_channel_toast, Toast.LENGTH_SHORT).show()
+                } else {
+                    startChannelRequest(slug, ResolverMode.FETCH_LIVE_DVR, getString(R.string.kick_fetching_live_dvr, slug))
+                }
+            }
+
+            loadKickLiveRealtimeButton.setOnClickListener {
+                val slug = kickChannelInput.text?.toString()?.trim()?.lowercase().orEmpty()
+                if (slug.isBlank()) {
+                    Toast.makeText(requireContext(), R.string.kick_enter_channel_toast, Toast.LENGTH_SHORT).show()
+                } else {
+                    startChannelRequest(slug, ResolverMode.FETCH_LIVE_REALTIME, getString(R.string.kick_fetching_live, slug))
                 }
             }
 
@@ -151,7 +218,7 @@ class KickVodDialog : BottomSheetDialogFragment() {
             offsetPlus30.setOnClickListener { nudgeOffset(30_000L) }
 
             switchBackToTwitchButton.setOnClickListener {
-                (parentFragment as? PlayerFragment)?.switchBackToTwitchVod()
+                (parentFragment as? PlayerFragment)?.switchBackToTwitch()
                 dismiss()
             }
         }
@@ -183,11 +250,14 @@ class KickVodDialog : BottomSheetDialogFragment() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
-                if (resolvingM3u8 && !resolvedAlready && isPlayableKickM3u8(url)) {
+                if ((resolverMode == ResolverMode.SNIFF_PAGE_M3U8 || resolverMode == ResolverMode.FETCH_LIVE_REALTIME) &&
+                    !resolvedAlready &&
+                    isPlayableKickM3u8(url)
+                ) {
                     resolvedAlready = true
                     val cookies = CookieManager.getInstance().getCookie("https://kick.com")
                     view?.post {
-                        onM3u8Resolved(url, cookies, pendingKickCreatedAtMs)
+                        onM3u8Resolved(url, cookies, pendingKickCreatedAtMs, pendingIsDvr, pendingStartAtBeginning)
                     }
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -195,34 +265,55 @@ class KickVodDialog : BottomSheetDialogFragment() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (_binding == null || view == null || url == null) return
+                if (_binding == null || view == null || url == null || resolvedAlready) return
 
-                if (fetchingChannelVods && url.startsWith("https://kick.com/")) {
-                    val slug = pendingChannelSlug ?: return
-                    // Run same-origin fetch inside WebView so Cloudflare cookies are sent automatically
-                    val js = """
-                        (function() {
-                            fetch('https://kick.com/api/v2/channels/$slug/videos', { credentials: 'include' })
-                                .then(function(r) { return r.text(); })
-                                .then(function(txt) { KickBridge.onVideosJson(txt); })
-                                .catch(function(e) { KickBridge.onVideosError(String(e)); });
-                        })();
-                    """.trimIndent()
-                    view.evaluateJavascript(js, null)
-                } else if (resolvingM3u8 && !resolvedAlready && url.contains("/videos/")) {
-                    // Also inspect page scripts / video elements in case playback_url is embedded in JSON
-                    val js = """
-                        (function() {
-                            try {
-                                var html = document.documentElement.innerHTML;
-                                var m = html.match(/https?:\\\/\\\/[^"'\\s]+master\.m3u8[^"'\\s]*/i) || html.match(/https?:\/\/[^"'\s]+master\.m3u8[^"'\s]*/i);
-                                if (m && m[0]) {
-                                    KickBridge.onM3u8Found(m[0].replace(/\\\//g, '/'));
-                                }
-                            } catch (e) {}
-                        })();
-                    """.trimIndent()
-                    view.evaluateJavascript(js, null)
+                when (resolverMode) {
+                    ResolverMode.FETCH_VOD_LIST, ResolverMode.FETCH_LIVE_DVR -> {
+                        if (url.startsWith("https://kick.com/")) {
+                            val slug = pendingChannelSlug ?: return
+                            val js = """
+                                (function() {
+                                    fetch('https://kick.com/api/v2/channels/$slug/videos', { credentials: 'include' })
+                                        .then(function(r) { return r.text(); })
+                                        .then(function(txt) { KickBridge.onVideosJson(txt); })
+                                        .catch(function(e) { KickBridge.onRequestError(String(e)); });
+                                })();
+                            """.trimIndent()
+                            view.evaluateJavascript(js, null)
+                        }
+                    }
+                    ResolverMode.FETCH_LIVE_REALTIME -> {
+                        if (url.startsWith("https://kick.com/")) {
+                            val slug = pendingChannelSlug ?: return
+                            val js = """
+                                (function() {
+                                    fetch('https://kick.com/api/v2/channels/$slug', { credentials: 'include' })
+                                        .then(function(r) { return r.text(); })
+                                        .then(function(txt) { KickBridge.onChannelJson(txt); })
+                                        .catch(function(e) { KickBridge.onRequestError(String(e)); });
+                                })();
+                            """.trimIndent()
+                            view.evaluateJavascript(js, null)
+                        }
+                    }
+                    ResolverMode.SNIFF_PAGE_M3U8 -> {
+                        val js = """
+                            (function() {
+                                try {
+                                    var html = document.documentElement.innerHTML;
+                                    var m = html.match(/https?:\\\/\\\/[^"'\\s]+master\.m3u8[^"'\\s]*/i)
+                                        || html.match(/https?:\/\/[^"'\s]+master\.m3u8[^"'\s]*/i)
+                                        || html.match(/https?:\\\/\\\/[^"'\\s]+live-video\.net[^"'\\s]+\.m3u8[^"'\\s]*/i)
+                                        || html.match(/https?:\/\/[^"'\s]+live-video\.net[^"'\s]+\.m3u8[^"'\s]*/i);
+                                    if (m && m[0]) {
+                                        KickBridge.onM3u8Found(m[0].replace(/\\\//g, '/'));
+                                    }
+                                } catch (e) {}
+                            })();
+                        """.trimIndent()
+                        view.evaluateJavascript(js, null)
+                    }
+                    ResolverMode.NONE -> Unit
                 }
             }
         }
@@ -238,13 +329,15 @@ class KickVodDialog : BottomSheetDialogFragment() {
             )
     }
 
-    private fun fetchChannelVods(slug: String) {
-        fetchingChannelVods = true
-        resolvingM3u8 = false
+    private fun startChannelRequest(slug: String, mode: ResolverMode, loadingMsg: String) {
+        resolverMode = mode
         resolvedAlready = false
         pendingChannelSlug = slug
+        pendingKickCreatedAtMs = null
+        pendingIsDvr = mode == ResolverMode.FETCH_LIVE_DVR
+        pendingStartAtBeginning = mode != ResolverMode.FETCH_LIVE_REALTIME
         binding.kickVodListContainer.removeAllViews()
-        setLoading(true, getString(R.string.kick_fetching_vods, slug))
+        setLoading(true, loadingMsg)
         binding.kickResolverWebView.loadUrl("https://kick.com/$slug")
     }
 
@@ -252,7 +345,9 @@ class KickVodDialog : BottomSheetDialogFragment() {
         val cleaned = input.trim()
         if (cleaned.contains(".m3u8", ignoreCase = true)) {
             val cookies = CookieManager.getInstance().getCookie("https://kick.com")
-            onM3u8Resolved(cleaned, cookies, null)
+            val isLivePlayback = cleaned.contains("live-video.net", ignoreCase = true) && !cleaned.contains("video/v1/vod", ignoreCase = true)
+            val dvr = isLiveStream && !isLivePlayback
+            onM3u8Resolved(cleaned, cookies, null, dvr, !isLivePlayback)
             return
         }
         val targetUrl = if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
@@ -260,24 +355,49 @@ class KickVodDialog : BottomSheetDialogFragment() {
         } else {
             "https://$cleaned"
         }
-        resolveKickVodPage(targetUrl, null)
+        // If user pasted a Kick channel live URL like https://kick.com/xqc (without /videos/), resolve live stream via channel API
+        if (!targetUrl.contains("/videos/", ignoreCase = true)) {
+            val slug = extractChannelSlugFromUrl(targetUrl)
+            if (slug != null) {
+                startChannelRequest(
+                    slug = slug,
+                    mode = if (isLiveStream) ResolverMode.FETCH_LIVE_DVR else ResolverMode.FETCH_LIVE_REALTIME,
+                    loadingMsg = getString(R.string.kick_fetching_live, slug),
+                )
+                return
+            }
+        }
+        resolveKickPageM3u8(targetUrl, null, isDvr = isLiveStream, startAtBeginning = true)
     }
 
-    private fun resolveKickVodPage(vodPageUrl: String, createdAtMs: Long?) {
-        fetchingChannelVods = false
-        resolvingM3u8 = true
+    private fun resolveKickPageM3u8(vodPageUrl: String, createdAtMs: Long?, isDvr: Boolean, startAtBeginning: Boolean) {
+        resolverMode = ResolverMode.SNIFF_PAGE_M3U8
         resolvedAlready = false
         pendingKickCreatedAtMs = createdAtMs
+        pendingIsDvr = isDvr
+        pendingStartAtBeginning = startAtBeginning
         setLoading(true, getString(R.string.kick_resolving_stream))
         binding.kickResolverWebView.loadUrl(vodPageUrl)
     }
 
-    private fun onM3u8Resolved(m3u8Url: String, cookies: String?, kickCreatedAtMs: Long?) {
+    private fun onM3u8Resolved(
+        m3u8Url: String,
+        cookies: String?,
+        kickCreatedAtMs: Long?,
+        isDvr: Boolean,
+        startAtBeginning: Boolean,
+    ) {
         if (_binding == null || !isAdded) return
-        resolvingM3u8 = false
+        resolverMode = ResolverMode.NONE
         setLoading(false, null)
         binding.kickResolverWebView.stopLoading()
-        (parentFragment as? PlayerFragment)?.switchToKickVod(m3u8Url, cookies, kickCreatedAtMs)
+        (parentFragment as? PlayerFragment)?.switchToKickStream(
+            m3u8Url = m3u8Url,
+            cookie = cookies,
+            kickCreatedAtMs = kickCreatedAtMs,
+            isDvr = isDvr,
+            startAtBeginning = startAtBeginning,
+        )
         dismiss()
     }
 
@@ -288,44 +408,118 @@ class KickVodDialog : BottomSheetDialogFragment() {
         binding.kickLoadingStatus.text = message.orEmpty()
         binding.findKickVodsButton.isEnabled = !loading
         binding.loadKickUrlButton.isEnabled = !loading
+        binding.loadKickLiveDvrButton.isEnabled = !loading
+        binding.loadKickLiveRealtimeButton.isEnabled = !loading
+    }
+
+    private fun parseVodItems(slug: String, jsonText: String): List<KickVodItem> {
+        val array = JSONArray(jsonText)
+        val items = mutableListOf<KickVodItem>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val videoObj = obj.optJSONObject("video")
+            val uuid = videoObj?.optString("uuid").orEmpty()
+            if (uuid.isBlank()) continue
+            val title = obj.optString("session_title").ifBlank { "Kick VOD" }
+            val createdRaw = obj.optString("created_at").ifBlank { obj.optString("start_time") }
+            val createdMs = parseTimestampMs(createdRaw)
+            val durationMs = obj.optLong("duration", 0L)
+            val isLive = obj.optBoolean("is_live", false)
+            val source = obj.optString("source").takeIf { it.contains(".m3u8", ignoreCase = true) }
+            items.add(
+                KickVodItem(
+                    title = title,
+                    uuid = uuid,
+                    createdAtRaw = createdRaw,
+                    createdAtMs = createdMs,
+                    durationMs = durationMs,
+                    isLive = isLive,
+                    sourceUrl = source,
+                    watchUrl = "https://kick.com/$slug/videos/$uuid",
+                )
+            )
+        }
+        return items
+    }
+
+    private fun handleLiveDvrVideos(slug: String, jsonText: String) {
+        if (_binding == null || !isAdded) return
+        try {
+            val items = parseVodItems(slug, jsonText)
+            val liveVod = items.firstOrNull { it.isLive } ?: items.firstOrNull()
+            if (liveVod == null) {
+                resolverMode = ResolverMode.NONE
+                setLoading(false, getString(R.string.kick_no_live_dvr_found))
+                return
+            }
+            if (!liveVod.sourceUrl.isNullOrBlank()) {
+                val cookies = CookieManager.getInstance().getCookie("https://kick.com")
+                onM3u8Resolved(
+                    m3u8Url = liveVod.sourceUrl,
+                    cookies = cookies,
+                    kickCreatedAtMs = liveVod.createdAtMs,
+                    isDvr = true,
+                    startAtBeginning = true,
+                )
+            } else {
+                resolveKickPageM3u8(
+                    vodPageUrl = liveVod.watchUrl,
+                    createdAtMs = liveVod.createdAtMs,
+                    isDvr = true,
+                    startAtBeginning = true,
+                )
+            }
+        } catch (_: Exception) {
+            resolverMode = ResolverMode.NONE
+            setLoading(false, getString(R.string.kick_parse_error))
+        }
+    }
+
+    private fun handleChannelLiveJson(jsonText: String) {
+        if (_binding == null || !isAdded || resolvedAlready) return
+        try {
+            val obj = JSONObject(jsonText)
+            val playbackUrl = obj.optString("playback_url").takeIf { it.contains(".m3u8", ignoreCase = true) }
+            val livestream = obj.optJSONObject("livestream")
+            if (livestream == null && playbackUrl == null) {
+                resolverMode = ResolverMode.NONE
+                setLoading(false, getString(R.string.kick_channel_offline))
+                return
+            }
+            if (playbackUrl != null) {
+                resolvedAlready = true
+                val cookies = CookieManager.getInstance().getCookie("https://kick.com")
+                onM3u8Resolved(
+                    m3u8Url = playbackUrl,
+                    cookies = cookies,
+                    kickCreatedAtMs = null,
+                    isDvr = false,
+                    startAtBeginning = false,
+                )
+            } else {
+                resolverMode = ResolverMode.SNIFF_PAGE_M3U8
+                pendingIsDvr = false
+                pendingStartAtBeginning = false
+                setLoading(true, getString(R.string.kick_resolving_stream))
+            }
+        } catch (_: Exception) {
+            resolverMode = ResolverMode.NONE
+            setLoading(false, getString(R.string.kick_cloudflare_retry_hint))
+        }
     }
 
     private fun renderVodList(slug: String, jsonText: String) {
         if (_binding == null || !isAdded) return
-        fetchingChannelVods = false
+        resolverMode = ResolverMode.NONE
         setLoading(false, null)
         try {
-            val array = JSONArray(jsonText)
-            val items = mutableListOf<KickVodItem>()
-            for (i in 0 until array.length()) {
-                val obj = array.optJSONObject(i) ?: continue
-                val videoObj = obj.optJSONObject("video")
-                val uuid = videoObj?.optString("uuid").orEmpty()
-                if (uuid.isBlank()) continue
-                val title = obj.optString("session_title").ifBlank { "Kick VOD" }
-                val createdRaw = obj.optString("created_at").ifBlank { obj.optString("start_time") }
-                val createdMs = parseTimestampMs(createdRaw)
-                val durationMs = obj.optLong("duration", 0L)
-                val source = obj.optString("source").takeIf { it.contains(".m3u8", ignoreCase = true) }
-                items.add(
-                    KickVodItem(
-                        title = title,
-                        uuid = uuid,
-                        createdAtRaw = createdRaw,
-                        createdAtMs = createdMs,
-                        durationMs = durationMs,
-                        sourceUrl = source,
-                        watchUrl = "https://kick.com/$slug/videos/$uuid",
-                    )
-                )
-            }
+            val items = parseVodItems(slug, jsonText)
             if (items.isEmpty()) {
                 binding.kickLoadingStatus.visibility = View.VISIBLE
                 binding.kickLoadingStatus.text = getString(R.string.kick_no_vods_found)
                 return
             }
 
-            // Highlight the Kick VOD whose start time is closest to the current Twitch VOD
             val closestUuid = twitchCreatedAtMs?.let { twMs ->
                 items.filter { it.createdAtMs != null }
                     .minByOrNull { abs(it.createdAtMs!! - twMs) }
@@ -349,8 +543,13 @@ class KickVodDialog : BottomSheetDialogFragment() {
                     isFocusable = true
                 }
                 val isMatch = item.uuid == closestUuid
+                val prefix = when {
+                    item.isLive -> "[LIVE DVR] "
+                    isMatch -> "[Closest match] "
+                    else -> ""
+                }
                 val titleView = TextView(requireContext()).apply {
-                    text = if (isMatch) "[Closest match] ${item.title}" else item.title
+                    text = "$prefix${item.title}"
                     maxLines = 2
                 }
                 val durationText = if (item.durationMs > 0L) {
@@ -376,14 +575,14 @@ class KickVodDialog : BottomSheetDialogFragment() {
                 row.setOnClickListener {
                     if (!item.sourceUrl.isNullOrBlank()) {
                         val cookies = CookieManager.getInstance().getCookie("https://kick.com")
-                        onM3u8Resolved(item.sourceUrl, cookies, item.createdAtMs)
+                        onM3u8Resolved(item.sourceUrl, cookies, item.createdAtMs, isDvr = item.isLive, startAtBeginning = true)
                     } else {
-                        resolveKickVodPage(item.watchUrl, item.createdAtMs)
+                        resolveKickPageM3u8(item.watchUrl, item.createdAtMs, isDvr = item.isLive, startAtBeginning = true)
                     }
                 }
                 container.addView(row)
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             binding.kickLoadingStatus.visibility = View.VISIBLE
             binding.kickLoadingStatus.text = getString(R.string.kick_parse_error)
         }
@@ -393,36 +592,51 @@ class KickVodDialog : BottomSheetDialogFragment() {
         @JavascriptInterface
         fun onVideosJson(jsonText: String) {
             val slug = pendingChannelSlug ?: return
+            val mode = resolverMode
             activity?.runOnUiThread {
                 if (!isAdded || _binding == null) return@runOnUiThread
                 val trimmed = jsonText.trim()
-                if (trimmed.startsWith("[")) {
-                    renderVodList(slug, trimmed)
-                } else if (trimmed.startsWith("{")) {
-                    // Some responses wrap array inside { "data": [...] }
-                    val arr = try {
+                val arrayJson = when {
+                    trimmed.startsWith("[") -> trimmed
+                    trimmed.startsWith("{") -> try {
                         JSONObject(trimmed).optJSONArray("data")?.toString()
                     } catch (_: Exception) {
                         null
                     }
-                    if (arr != null) {
-                        renderVodList(slug, arr)
-                    } else {
-                        fetchingChannelVods = false
-                        setLoading(false, getString(R.string.kick_cloudflare_retry_hint))
-                    }
+                    else -> null
+                }
+                if (arrayJson == null) {
+                    resolverMode = ResolverMode.NONE
+                    setLoading(false, getString(R.string.kick_cloudflare_retry_hint))
+                    return@runOnUiThread
+                }
+                if (mode == ResolverMode.FETCH_LIVE_DVR) {
+                    handleLiveDvrVideos(slug, arrayJson)
                 } else {
-                    fetchingChannelVods = false
+                    renderVodList(slug, arrayJson)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onChannelJson(jsonText: String) {
+            activity?.runOnUiThread {
+                if (!isAdded || _binding == null || resolvedAlready) return@runOnUiThread
+                val trimmed = jsonText.trim()
+                if (trimmed.startsWith("{")) {
+                    handleChannelLiveJson(trimmed)
+                } else {
+                    resolverMode = ResolverMode.NONE
                     setLoading(false, getString(R.string.kick_cloudflare_retry_hint))
                 }
             }
         }
 
         @JavascriptInterface
-        fun onVideosError(error: String) {
+        fun onRequestError(error: String) {
             activity?.runOnUiThread {
                 if (!isAdded || _binding == null) return@runOnUiThread
-                fetchingChannelVods = false
+                resolverMode = ResolverMode.NONE
                 setLoading(false, getString(R.string.kick_cloudflare_retry_hint))
             }
         }
@@ -434,7 +648,7 @@ class KickVodDialog : BottomSheetDialogFragment() {
                 if (isPlayableKickM3u8(url)) {
                     resolvedAlready = true
                     val cookies = CookieManager.getInstance().getCookie("https://kick.com")
-                    onM3u8Resolved(url, cookies, pendingKickCreatedAtMs)
+                    onM3u8Resolved(url, cookies, pendingKickCreatedAtMs, pendingIsDvr, pendingStartAtBeginning)
                 }
             }
         }

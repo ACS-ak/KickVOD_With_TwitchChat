@@ -255,7 +255,7 @@ class ExoPlayerService : BasePlaybackService() {
                             updateQualities = false
                         }
                     }
-                    if (type == STREAM) {
+                    if (type == STREAM && !isKickVodActive) {
                         val useProxy = useStreamProxy && !stopProxy && streamProxyList?.getOrNull(currentStreamProxy)?.proxyMediaPlaylist == true
                         val useVideoSwap = useVideoSwap && !stopVideoSwap
                         val hideAds = prefs().getBoolean(C.PLAYER_HIDE_ADS, false)
@@ -416,6 +416,13 @@ class ExoPlayerService : BasePlaybackService() {
                                     && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                             if (isNetworkAvailable) {
                                 when {
+                                    isKickVodActive -> {
+                                        serviceListener?.toast(R.string.player_error, Toast.LENGTH_SHORT)
+                                        lifecycleScope.launch {
+                                            delay(1500.milliseconds)
+                                            player?.prepare()
+                                        }
+                                    }
                                     responseCode == 404 -> {
                                         serviceListener?.toast(R.string.stream_ended, Toast.LENGTH_LONG)
                                     }
@@ -1484,11 +1491,18 @@ class ExoPlayerService : BasePlaybackService() {
         }
     }
 
-    fun switchToKickVod(m3u8Url: String, cookie: String?, autoOffsetMs: Long?) {
+    fun switchToKickStream(
+        m3u8Url: String,
+        cookie: String?,
+        autoOffsetMs: Long?,
+        isDvr: Boolean,
+        startAtBeginning: Boolean,
+    ) {
         if (originalTwitchPlaylistUrl == null && !isKickVodActive) {
             originalTwitchPlaylistUrl = playlistUrl
         }
         isKickVodActive = true
+        isKickDvrActive = isDvr
         kickVodUrl = m3u8Url
         kickVodCookie = cookie
         playlistUrl = m3u8Url
@@ -1521,15 +1535,18 @@ class ExoPlayerService : BasePlaybackService() {
                     .createMediaSource(MediaItem.fromUri(m3u8Url))
             )
             player.volume = prefs().getInt(C.PLAYER_VOLUME, 100) / 100f
-            player.setPlaybackSpeed(prefs().getFloat(C.PLAYER_SPEED, 1f))
+            player.setPlaybackSpeed(if (type == STREAM && !isDvr) 1f else prefs().getFloat(C.PLAYER_SPEED, 1f))
             player.prepare()
             player.playWhenReady = true
-            player.seekTo(0L)
+            if (startAtBeginning) {
+                player.seekTo(0L)
+            }
         }
     }
 
-    fun switchBackToTwitchVod() {
+    fun switchBackToTwitch() {
         isKickVodActive = false
+        isKickDvrActive = false
         kickVodUrl = null
         kickVodCookie = null
         chatOffsetMs = 0L
@@ -1538,7 +1555,11 @@ class ExoPlayerService : BasePlaybackService() {
         updateQualities = true
         playlistUrl = originalTwitchPlaylistUrl
         lifecycleScope.launch {
-            loadVideo(false)
+            if (type == STREAM) {
+                loadStream(false)
+            } else {
+                loadVideo(false)
+            }
         }
     }
 

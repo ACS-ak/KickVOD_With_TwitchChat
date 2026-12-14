@@ -13,6 +13,7 @@
     <string name="lang_in" translatable="false">Indonesia</string>
     <string name="lang_it" translatable="false">Italiano</string>
     <string name="lang_pt_br" translatable="false">Português - Brasil</string>
+    <string name="lang_sc" translatable="false">Sardu</string>
     <string name="lang_tr" translatable="false">Türkçe</string>
     <string name="lang_ru" translatable="false">Русский</string>
     <string name="lang_ar" translatable="false">العربية</string>
@@ -596,27 +597,45 @@
     <string name="stopping_video_swap">Stopping video swap</string>
     <string name="starting_proxy">Starting proxy</string>
     <string name="stopping_proxy">Stopping proxy</string>
+    <string name="use_gql_recent_messages">Load recent messages from Twitch when logged in</string>
     <string name="kick_vod_title">Kick VOD + Twitch chat</string>
+    <string name="kick_live_title">Kick Live + Twitch chat</string>
+    <string name="kick_live_channel_label">Kick channel</string>
+    <string name="kick_live_dvr_button">Load Kick Live DVR (scrub from start to live)</string>
+    <string name="kick_live_realtime_button">Load Kick Live (real-time)</string>
+    <string name="kick_live_dvr_hint">Live DVR enables the seekbar and speed controls so you can scrub to 00:00 and catch up to live while Twitch live chat scrolls.</string>
     <string name="kick_status_twitch">Currently playing Twitch VOD video</string>
     <string name="kick_status_active">Kick VOD video active (Twitch chat synced)</string>
+    <string name="kick_status_twitch_live">Currently playing Twitch live video</string>
+    <string name="kick_status_live_active">Kick Live video active (Twitch live chat)</string>
+    <string name="kick_status_live_dvr_active">Kick Live DVR active (seekable • Twitch live chat)</string>
     <string name="kick_find_vods_label">Find Kick VOD by channel</string>
     <string name="kick_channel_hint">Kick channel (e.g. xqc)</string>
     <string name="kick_find_vods_button">Find VODs</string>
-    <string name="kick_paste_url_label">Or paste Kick VOD link / .m3u8 URL</string>
-    <string name="kick_url_hint">https://kick.com/xqc/videos/… or .m3u8</string>
+    <string name="kick_paste_url_label">Or paste Kick live / VOD link or .m3u8 URL</string>
+    <string name="kick_url_hint">https://kick.com/xqc or /videos/… or .m3u8</string>
     <string name="kick_load_button">Load</string>
     <string name="kick_chat_sync_label">Twitch chat sync offset</string>
     <string name="kick_chat_offset_value">Chat offset: %s</string>
     <string name="kick_switch_back_twitch">Switch back to Twitch video</string>
+    <string name="kick_switch_back_twitch_live">Switch back to Twitch live video</string>
     <string name="kick_enter_channel_toast">Enter a Kick channel name</string>
-    <string name="kick_enter_url_toast">Paste a Kick VOD or .m3u8 URL</string>
+    <string name="kick_enter_url_toast">Paste a Kick live, VOD, or .m3u8 URL</string>
     <string name="kick_fetching_vods">Fetching Kick VODs for %s…</string>
-    <string name="kick_resolving_stream">Resolving Kick VOD stream…</string>
+    <string name="kick_fetching_live">Fetching Kick live stream for %s…</string>
+    <string name="kick_fetching_live_dvr">Fetching Kick Live DVR for %s…</string>
+    <string name="kick_resolving_stream">Resolving Kick stream…</string>
     <string name="kick_no_vods_found">No Kick VODs found for this channel</string>
-    <string name="kick_parse_error">Could not parse Kick VOD list. Try pasting the Kick VOD URL below.</string>
-    <string name="kick_cloudflare_retry_hint">Kick blocked the request (Cloudflare). Tap Find VODs again or paste the VOD/.m3u8 link below.</string>
-    <string name="kick_switched_toast">Switched to Kick VOD video</string>
+    <string name="kick_no_live_dvr_found">No active Kick Live DVR found yet. Try Load Kick Live (real-time) instead.</string>
+    <string name="kick_channel_offline">This Kick channel appears to be offline right now.</string>
+    <string name="kick_parse_error">Could not parse Kick data. Try tapping again or paste a direct .m3u8 URL below.</string>
+    <string name="kick_cloudflare_retry_hint">Kick blocked the request (Cloudflare). Tap again or paste the link/.m3u8 below.</string>
+    <string name="kick_switched_toast">Switched to Kick video</string>
+    <string name="kick_switched_live_dvr_toast">Switched to Kick Live DVR — use seekbar to scrub to 00:00</string>
+    <string name="kick_switched_live_toast">Switched to Kick Live stream</string>
     <string name="kick_switched_with_offset_toast">Switched to Kick VOD (auto chat offset %s)</string>
-    <string name="kick_switched_back_toast">Switched back to Twitch VOD video</string>
+    <string name="kick_switched_back_toast">Switched back to Twitch video</string>
     <string name="kick_menu_active_summary">Active • Offset %s</string>
+    <string name="kick_menu_live_active_summary">Kick Live active</string>
+    <string name="kick_menu_live_dvr_active_summary">Kick Live DVR active</string>
 </resources>

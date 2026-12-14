@@ -52,7 +52,7 @@ class PlayerSettingsDialog : BottomSheetDialogFragment() {
         val arguments = requireArguments()
         val type = arguments.getString(TYPE)
         with(binding) {
-            if (type != BasePlaybackService.STREAM && requireContext().prefs().getBoolean(C.PLAYER_MENU_SPEED, false)) {
+            if ((type != BasePlaybackService.STREAM || (parentFragment as? PlayerFragment)?.isKickDvrActive() == true) && requireContext().prefs().getBoolean(C.PLAYER_MENU_SPEED, false)) {
                 menuSpeed.visibility = View.VISIBLE
                 menuSpeed.setOnClickListener {
                     (parentFragment as? PlayerFragment)?.showSpeedDialog()
@@ -66,6 +66,20 @@ class PlayerSettingsDialog : BottomSheetDialogFragment() {
                 (parentFragment as? PlayerFragment)?.setQualityText()
             }
             if (type == BasePlaybackService.STREAM) {
+                menuKickVod.visibility = View.VISIBLE
+                kickVodTitle.setText(R.string.kick_live_title)
+                val playerFrag = parentFragment as? PlayerFragment
+                if (playerFrag?.isKickVodActive() == true) {
+                    kickVodValue.visibility = View.VISIBLE
+                    kickVodValue.setText(
+                        if (playerFrag.isKickDvrActive()) R.string.kick_menu_live_dvr_active_summary
+                        else R.string.kick_menu_live_active_summary
+                    )
+                }
+                menuKickVod.setOnClickListener {
+                    (parentFragment as? PlayerFragment)?.showKickVodDialog()
+                    dismiss()
+                }
                 if (requireContext().prefs().getBoolean(C.PLAYER_MENU_VIEWER_LIST, true)) {
                     menuViewerList.visibility = View.VISIBLE
                     menuViewerList.setOnClickListener {
@@ -138,6 +152,7 @@ class PlayerSettingsDialog : BottomSheetDialogFragment() {
                     setVodGames()
                 }
                 menuKickVod.visibility = View.VISIBLE
+                kickVodTitle.setText(R.string.kick_vod_title)
                 val playerFrag = parentFragment as? PlayerFragment
                 if (playerFrag?.isKickVodActive() == true) {
                     kickVodValue.visibility = View.VISIBLE
