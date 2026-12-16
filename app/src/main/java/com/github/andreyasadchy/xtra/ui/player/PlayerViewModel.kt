@@ -99,9 +99,9 @@ class PlayerViewModel(
                     cursor = null,
                 )
                 response.data?.user?.videos?.edges?.forEach { edge ->
-                    val node = edge.node
-                    if (node.id.isNotBlank()) {
-                        candidates.add(node.id to node.publishedAt)
+                    val id = edge.node.id
+                    if (!id.isNullOrBlank()) {
+                        candidates.add(id to edge.node.publishedAt)
                     }
                 }
             } catch (_: Exception) {
@@ -118,8 +118,9 @@ class PlayerViewModel(
                     limit = 5,
                 )
                 response.data.forEach { item ->
-                    if (!item.id.isNullOrBlank()) {
-                        candidates.add(item.id to item.createdAt)
+                    val id = item.id
+                    if (!id.isNullOrBlank()) {
+                        candidates.add(id to item.createdAt)
                     }
                 }
             } catch (_: Exception) {
