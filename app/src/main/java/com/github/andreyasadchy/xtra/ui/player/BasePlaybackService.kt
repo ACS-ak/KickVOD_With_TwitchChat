@@ -66,6 +66,9 @@ abstract class BasePlaybackService : LifecycleService() {
     var kickVodCookie: String? = null
     var chatOffsetMs: Long = 0L
     var originalTwitchPlaylistUrl: String? = null
+    var kickDvrTwitchVideoId: String? = null
+    var kickDvrTwitchCreatedAt: String? = null
+    var useLiveChatDuringDvr: Boolean = false
 
     protected suspend fun restorePlaybackState() {
         val savedState = xtraModule.playerRepository.getPlaybackStates().firstOrNull()

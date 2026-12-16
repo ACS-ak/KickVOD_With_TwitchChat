@@ -40,6 +40,7 @@ class ChatReplayManager(
     private var messageJob: Job? = null
     private var lastCheckedPosition = 0L
     private var playbackSpeed: Float? = null
+    private val emittedIds = LinkedHashSet<String>()
     var isActive = true
 
     fun start() {
@@ -49,6 +50,7 @@ class ChatReplayManager(
             lastCheckedPosition = currentPosition
             playbackSpeed = getCurrentSpeed()
             list.clear()
+            emittedIds.clear()
             coroutineScope.launch {
                 listener.clearMessages()
             }
@@ -210,7 +212,7 @@ class ChatReplayManager(
                     isLoading = false
                     startJob()
                 } catch (e: Exception) {
-
+                    isLoading = false
                 }
             }
         }
@@ -219,7 +221,24 @@ class ChatReplayManager(
     private fun startJob() {
         messageJob = coroutineScope.launch {
             while (isActive) {
-                val message = list.firstOrNull() ?: break
+                val message = list.firstOrNull()
+                if (message == null) {
+                    if (!cursor.isNullOrBlank()) {
+                        if (!isLoading) load()
+                        break
+                    }
+                    // For in-progress live DVR VODs, poll for newly arrived comments as playback advances
+                    val beforeWaitPos = getCurrentPosition() ?: lastCheckedPosition
+                    delay(4000.milliseconds)
+                    if (!isActive) break
+                    val afterWaitPos = getCurrentPosition() ?: beforeWaitPos
+                    if (afterWaitPos > beforeWaitPos + 1500L && !isLoading) {
+                        lastCheckedPosition = afterWaitPos
+                        load(afterWaitPos + startTime)
+                        break
+                    }
+                    continue
+                }
                 val messageOffset = if (!useOffsetSeconds && createdAt != null && !message.createdAt.isNullOrBlank()) {
                     Instant.parseOrNull(message.createdAt)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.minus(createdAt)
                 } else {
@@ -241,21 +260,28 @@ class ChatReplayManager(
                     if (!isActive) {
                         break
                     }
-                    listener.onChatMessage(
-                        ChatMessage(
-                            type = ChatMessage.USER_MESSAGE,
-                            id = message.id,
-                            userId = message.userId,
-                            userLogin = message.userLogin,
-                            userName = message.userName,
-                            message = message.message,
-                            color = message.color,
-                            emotes = message.emotes,
-                            badges = message.badges,
-                            bits = 0,
-                            fullMsg = message.fullMsg
+                    val msgId = message.id
+                    val isNew = msgId.isNullOrBlank() || emittedIds.add(msgId)
+                    if (emittedIds.size > 500) {
+                        emittedIds.iterator().let { it.next(); it.remove() }
+                    }
+                    if (isNew) {
+                        listener.onChatMessage(
+                            ChatMessage(
+                                type = ChatMessage.USER_MESSAGE,
+                                id = message.id,
+                                userId = message.userId,
+                                userLogin = message.userLogin,
+                                userName = message.userName,
+                                message = message.message,
+                                color = message.color,
+                                emotes = message.emotes,
+                                badges = message.badges,
+                                bits = 0,
+                                fullMsg = message.fullMsg
+                            )
                         )
-                    )
+                    }
                     if (list.size <= 25 && !cursor.isNullOrBlank() && !isLoading) {
                         load()
                     }
@@ -275,6 +301,7 @@ class ChatReplayManager(
                 loadJob?.cancel()
                 messageJob?.cancel()
                 list.clear()
+                emittedIds.clear()
                 coroutineScope.launch {
                     listener.clearMessages()
                 }

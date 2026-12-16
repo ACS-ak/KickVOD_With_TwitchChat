@@ -77,6 +77,70 @@ class PlayerViewModel(
     val isFollowing: StateFlow<Boolean?> = _isFollowing
     val follow = MutableStateFlow<Pair<Boolean, String?>?>(null)
 
+    suspend fun findCurrentBroadcastVod(
+        channelId: String?,
+        channelLogin: String?,
+        streamCreatedAt: String?,
+        networkLibrary: String?,
+        gqlHeaders: Map<String, String>,
+        helixHeaders: Map<String, String>,
+    ): Pair<String, String?>? {
+        val streamMs = KickVodDialog.parseTimestampMs(streamCreatedAt)
+        val candidates = mutableListOf<Pair<String, String?>>()
+        if (!channelLogin.isNullOrBlank()) {
+            try {
+                val response = graphQLRepository.loadChannelVideos(
+                    networkLibrary = networkLibrary,
+                    headers = gqlHeaders,
+                    channelLogin = channelLogin,
+                    type = "ARCHIVE",
+                    sort = "TIME",
+                    limit = 5,
+                    cursor = null,
+                )
+                response.data?.user?.videos?.edges?.forEach { edge ->
+                    val node = edge.node
+                    if (node.id.isNotBlank()) {
+                        candidates.add(node.id to node.publishedAt)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (candidates.isEmpty() && !channelId.isNullOrBlank() && !helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+            try {
+                val response = helixRepository.getVideos(
+                    networkLibrary = networkLibrary,
+                    headers = helixHeaders,
+                    channelId = channelId,
+                    broadcastType = "archive",
+                    sort = "time",
+                    limit = 5,
+                )
+                response.data.forEach { item ->
+                    if (!item.id.isNullOrBlank()) {
+                        candidates.add(item.id to item.createdAt)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (candidates.isEmpty()) return null
+        if (streamMs != null) {
+            val matched = candidates.minByOrNull { (_, created) ->
+                val ms = KickVodDialog.parseTimestampMs(created) ?: Long.MAX_VALUE
+                kotlin.math.abs(ms - streamMs)
+            }
+            if (matched != null) {
+                val matchedMs = KickVodDialog.parseTimestampMs(matched.second)
+                if (matchedMs != null && kotlin.math.abs(matchedMs - streamMs) <= 2L * 3600_000L) {
+                    return matched
+                }
+            }
+        }
+        return candidates.firstOrNull()
+    }
+
     fun deletePlaybackStates() {
         viewModelScope.launch {
             playerRepository.deletePlaybackStates()

@@ -1096,12 +1096,25 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 chatFragment = currentChatFragment
             } else {
                 val fragment = when (playbackService?.type) {
-                    BasePlaybackService.STREAM -> ChatFragment.newInstance(
-                        playbackService?.channelId,
-                        playbackService?.channelLogin,
-                        playbackService?.channelName,
-                        playbackService?.streamId,
-                    )
+                    BasePlaybackService.STREAM -> {
+                        val dvrVodId = playbackService?.kickDvrTwitchVideoId
+                        if (playbackService?.isKickDvrActive == true && !dvrVodId.isNullOrBlank() && playbackService?.useLiveChatDuringDvr != true) {
+                            ChatFragment.newInstance(
+                                playbackService?.channelId,
+                                playbackService?.channelLogin,
+                                dvrVodId,
+                                playbackService?.kickDvrTwitchCreatedAt ?: playbackService?.createdAt,
+                                0,
+                            )
+                        } else {
+                            ChatFragment.newInstance(
+                                playbackService?.channelId,
+                                playbackService?.channelLogin,
+                                playbackService?.channelName,
+                                playbackService?.streamId,
+                            )
+                        }
+                    }
                     BasePlaybackService.VIDEO -> ChatFragment.newInstance(
                         playbackService?.channelId,
                         playbackService?.channelLogin,
@@ -1444,13 +1457,60 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
     }
 
+    fun switchChatToDvrReplay(videoId: String, createdAt: String?) {
+        if (!isAdded || _binding == null || requireContext().prefs().getBoolean(C.CHAT_DISABLE, false)) return
+        val fragment = ChatFragment.newInstance(
+            playbackService?.channelId,
+            playbackService?.channelLogin,
+            videoId,
+            createdAt,
+            0,
+        )
+        childFragmentManager.beginTransaction()
+            .replace(R.id.chatFragmentContainer, fragment)
+            .commitNowAllowingStateLoss()
+        chatFragment = fragment
+        fragment.startReplayChatLoad()
+    }
+
+    fun switchChatToLive() {
+        if (!isAdded || _binding == null || requireContext().prefs().getBoolean(C.CHAT_DISABLE, false)) return
+        if (playbackService?.type != BasePlaybackService.STREAM) return
+        val fragment = ChatFragment.newInstance(
+            playbackService?.channelId,
+            playbackService?.channelLogin,
+            playbackService?.channelName,
+            playbackService?.streamId,
+        )
+        childFragmentManager.beginTransaction()
+            .replace(R.id.chatFragmentContainer, fragment)
+            .commitNowAllowingStateLoss()
+        chatFragment = fragment
+    }
+
+    fun toggleDvrChatMode() {
+        val service = playbackService ?: return
+        val dvrVodId = service.kickDvrTwitchVideoId ?: return
+        if (service.useLiveChatDuringDvr) {
+            service.useLiveChatDuringDvr = false
+            switchChatToDvrReplay(dvrVodId, service.kickDvrTwitchCreatedAt ?: service.createdAt)
+            Toast.makeText(requireContext(), R.string.kick_switched_dvr_chat_toast, Toast.LENGTH_SHORT).show()
+        } else {
+            service.useLiveChatDuringDvr = true
+            switchChatToLive()
+            Toast.makeText(requireContext(), R.string.kick_switched_live_chat_toast, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun showKickVodDialog() {
         KickVodDialog.newInstance(
             channelLogin = playbackService?.channelLogin,
-            twitchCreatedAt = playbackService?.createdAt,
+            twitchCreatedAt = playbackService?.kickDvrTwitchCreatedAt ?: playbackService?.createdAt,
             isKickActive = playbackService?.isKickVodActive == true,
             isKickDvr = playbackService?.isKickDvrActive == true,
             isLiveStream = playbackService?.type == BasePlaybackService.STREAM,
+            useLiveChatDuringDvr = playbackService?.useLiveChatDuringDvr == true,
+            hasDvrTwitchVod = !playbackService?.kickDvrTwitchVideoId.isNullOrBlank(),
             chatOffsetMs = playbackService?.chatOffsetMs ?: 0L,
         ).show(childFragmentManager, "closeOnPip")
     }

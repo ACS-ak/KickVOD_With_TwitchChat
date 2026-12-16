@@ -156,7 +156,7 @@
                 android:text="@string/kick_load_button" />
         </LinearLayout>
 
-        <!-- Twitch VOD Chat Sync Offset (shown in VOD mode) -->
+        <!-- Twitch Chat Sync Offset (shown in VOD mode and Kick Live DVR mode) -->
         <LinearLayout
             android:id="@+id/chatSyncSection"
             android:layout_width="match_parent"
@@ -259,6 +259,16 @@
                         android:text="+30s" />
                 </LinearLayout>
             </HorizontalScrollView>
+
+            <Button
+                android:id="@+id/toggleDvrChatModeButton"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/kick_switch_to_live_chat"
+                android:visibility="gone"
+                tools:visibility="visible" />
         </LinearLayout>
 
         <Button
@@ -266,7 +276,7 @@
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="12dp"
             android:text="@string/kick_switch_back_twitch"
             android:visibility="gone"
             tools:visibility="visible" />

@@ -1514,26 +1514,11 @@ class ExoPlayerService : BasePlaybackService() {
             chatOffsetMs = autoOffsetMs
         }
         player?.let { player ->
-            val headers = mutableMapOf(
-                "Referer" to "https://kick.com/",
-                "Origin" to "https://kick.com",
-            )
-            if (!cookie.isNullOrBlank()) {
-                headers["Cookie"] = cookie
-            }
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(KickVodDialog.DESKTOP_USER_AGENT)
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(headers)
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
                 setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false)
                 clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_VIDEO)
             }.build()
-            player.setMediaSource(
-                HlsMediaSource.Factory(DefaultDataSource.Factory(this@ExoPlayerService, httpFactory))
-                    .setPlaylistParserFactory(DefaultHlsPlaylistParserFactory())
-                    .createMediaSource(MediaItem.fromUri(m3u8Url))
-            )
+            player.setMediaSource(buildKickMediaSource(m3u8Url))
             player.volume = prefs().getInt(C.PLAYER_VOLUME, 100) / 100f
             player.setPlaybackSpeed(if (type == STREAM && !isDvr) 1f else prefs().getFloat(C.PLAYER_SPEED, 1f))
             player.prepare()
@@ -1544,11 +1529,31 @@ class ExoPlayerService : BasePlaybackService() {
         }
     }
 
+    private fun buildKickMediaSource(url: String): HlsMediaSource {
+        val headers = mutableMapOf(
+            "Referer" to "https://kick.com/",
+            "Origin" to "https://kick.com",
+        )
+        kickVodCookie?.takeIf { it.isNotBlank() }?.let {
+            headers["Cookie"] = it
+        }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(KickVodDialog.DESKTOP_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(headers)
+        return HlsMediaSource.Factory(DefaultDataSource.Factory(this@ExoPlayerService, httpFactory))
+            .setPlaylistParserFactory(DefaultHlsPlaylistParserFactory())
+            .createMediaSource(MediaItem.fromUri(url))
+    }
+
     fun switchBackToTwitch() {
         isKickVodActive = false
         isKickDvrActive = false
         kickVodUrl = null
         kickVodCookie = null
+        kickDvrTwitchVideoId = null
+        kickDvrTwitchCreatedAt = null
+        useLiveChatDuringDvr = false
         chatOffsetMs = 0L
         qualities = null
         quality = null
@@ -1597,7 +1602,11 @@ class ExoPlayerService : BasePlaybackService() {
                                     if (mediaItem.localConfiguration?.uri != uri.toUri()) {
                                         ignorePlaylistUpdate = true
                                         val position = player.currentPosition
-                                        player.setMediaItem(mediaItem.buildUpon().setUri(uri).build())
+                                        if (isKickVodActive) {
+                                            player.setMediaSource(buildKickMediaSource(uri))
+                                        } else {
+                                            player.setMediaItem(mediaItem.buildUpon().setUri(uri).build())
+                                        }
                                         player.prepare()
                                         player.seekTo(position)
                                     }
@@ -1620,7 +1629,11 @@ class ExoPlayerService : BasePlaybackService() {
                                     restorePlaylist = true
                                     ignorePlaylistUpdate = true
                                 }
-                                player.setMediaItem(mediaItem.buildUpon().setUri(it).build())
+                                if (isKickVodActive) {
+                                    player.setMediaSource(buildKickMediaSource(it))
+                                } else {
+                                    player.setMediaItem(mediaItem.buildUpon().setUri(it).build())
+                                }
                                 player.prepare()
                                 player.seekTo(position)
                             }
@@ -1635,7 +1648,11 @@ class ExoPlayerService : BasePlaybackService() {
                                     playlistUrl?.let { uri ->
                                         ignorePlaylistUpdate = true
                                         val position = player.currentPosition
-                                        player.setMediaItem(mediaItem.buildUpon().setUri(uri).build())
+                                        if (isKickVodActive) {
+                                            player.setMediaSource(buildKickMediaSource(uri))
+                                        } else {
+                                            player.setMediaItem(mediaItem.buildUpon().setUri(uri).build())
+                                        }
                                         player.prepare()
                                         player.seekTo(position)
                                     }

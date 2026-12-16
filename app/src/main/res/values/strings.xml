@@ -603,7 +603,7 @@
     <string name="kick_live_channel_label">Kick channel</string>
     <string name="kick_live_dvr_button">Load Kick Live DVR (scrub from start to live)</string>
     <string name="kick_live_realtime_button">Load Kick Live (real-time)</string>
-    <string name="kick_live_dvr_hint">Live DVR enables the seekbar and speed controls so you can scrub to 00:00 and catch up to live while Twitch live chat scrolls.</string>
+    <string name="kick_live_dvr_hint">Live DVR enables the seekbar, pause, and speed controls, and automatically rewinds &amp; syncs Twitch chat to your exact DVR timestamp.</string>
     <string name="kick_status_twitch">Currently playing Twitch VOD video</string>
     <string name="kick_status_active">Kick VOD video active (Twitch chat synced)</string>
     <string name="kick_status_twitch_live">Currently playing Twitch live video</string>
@@ -638,4 +638,11 @@
     <string name="kick_menu_active_summary">Active • Offset %s</string>
     <string name="kick_menu_live_active_summary">Kick Live active</string>
     <string name="kick_menu_live_dvr_active_summary">Kick Live DVR active</string>
+    <string name="kick_status_live_dvr_synced">Kick Live DVR active (Twitch chat synced &amp; pausable)</string>
+    <string name="kick_switch_to_live_chat">Switch to real-time Twitch live chat</string>
+    <string name="kick_switch_to_synced_dvr_chat">Switch to synced DVR Twitch chat</string>
+    <string name="kick_dvr_chat_synced_toast">Kick Live DVR active — Twitch chat synced (offset %s)</string>
+    <string name="kick_dvr_no_twitch_vod_toast">Kick Live DVR active — no in-progress Twitch VOD found, keeping live chat</string>
+    <string name="kick_switched_live_chat_toast">Switched to real-time Twitch live chat</string>
+    <string name="kick_switched_dvr_chat_toast">Switched to synced DVR Twitch chat</string>
 </resources>

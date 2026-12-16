@@ -38,7 +38,10 @@ import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
+import androidx.lifecycle.lifecycleScope
+import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -393,6 +396,11 @@ class ExoPlayerFragment : PlayerFragment() {
         with(binding.playerControls) {
             if (root.isVisible && !progressBar.isPressed) {
                 val currentPosition = playbackService?.player?.currentPosition ?: 0
+                if (playbackService?.isKickDvrActive == true) {
+                    val dur = playbackService?.player?.duration?.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L } ?: 0L
+                    progressBar.setDuration(dur)
+                    duration.text = DateUtils.formatElapsedTime(dur / 1000)
+                }
                 position.text = DateUtils.formatElapsedTime(currentPosition / 1000)
                 progressBar.setPosition(currentPosition)
                 progressBar.setBufferedPosition(playbackService?.player?.bufferedPosition ?: 0)
@@ -562,12 +570,51 @@ class ExoPlayerFragment : PlayerFragment() {
         }
         playbackService?.switchToKickStream(m3u8Url, cookie, autoOffsetMs, isDvr, startAtBeginning)
         updateKickDvrControls(enableDvrControls = isDvr)
+        if (isLive && isDvr) {
+            val service = playbackService
+            service?.useLiveChatDuringDvr = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                val vodInfo = viewModel.findCurrentBroadcastVod(
+                    channelId = service?.channelId,
+                    channelLogin = service?.channelLogin,
+                    streamCreatedAt = service?.createdAt,
+                    networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                    gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext()),
+                    helixHeaders = TwitchApiHelper.getHelixHeaders(requireContext()),
+                )
+                if (!isAdded || view == null || playbackService?.isKickDvrActive != true) return@launch
+                if (vodInfo != null) {
+                    val (vodId, vodCreatedAt) = vodInfo
+                    service?.kickDvrTwitchVideoId = vodId
+                    service?.kickDvrTwitchCreatedAt = vodCreatedAt ?: service?.createdAt
+                    val twMs = KickVodDialog.parseTimestampMs(vodCreatedAt ?: service?.createdAt)
+                    val dvrOffset = if (kickCreatedAtMs != null && twMs != null) kickCreatedAtMs - twMs else 0L
+                    service?.chatOffsetMs = dvrOffset
+                    switchChatToDvrReplay(vodId, vodCreatedAt ?: service?.createdAt)
+                    Toast.makeText(
+                        requireContext(),
+                        getString(R.string.kick_dvr_chat_synced_toast, KickVodDialog.formatOffset(dvrOffset)),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    service?.kickDvrTwitchVideoId = null
+                    service?.kickDvrTwitchCreatedAt = null
+                    Toast.makeText(requireContext(), R.string.kick_dvr_no_twitch_vod_toast, Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
+        if (isLive && !isDvr) {
+            playbackService?.kickDvrTwitchVideoId = null
+            playbackService?.kickDvrTwitchCreatedAt = null
+            playbackService?.useLiveChatDuringDvr = false
+            switchChatToLive()
+        }
         if (!isLive) {
             val chatPos = (autoOffsetMs ?: playbackService?.chatOffsetMs ?: 0L).coerceAtLeast(0L)
             chatFragment?.updatePosition(chatPos)
         }
         val toastMsg = when {
-            isLive && isDvr -> getString(R.string.kick_switched_live_dvr_toast)
             isLive -> getString(R.string.kick_switched_live_toast)
             autoOffsetMs != null -> getString(R.string.kick_switched_with_offset_toast, KickVodDialog.formatOffset(autoOffsetMs))
             else -> getString(R.string.kick_switched_toast)
@@ -576,9 +623,12 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun switchBackToTwitch() {
+        val wasLive = playbackService?.type == BasePlaybackService.STREAM
         playbackService?.switchBackToTwitch()
         updateKickDvrControls(enableDvrControls = false)
-        if (playbackService?.type != BasePlaybackService.STREAM) {
+        if (wasLive) {
+            switchChatToLive()
+        } else {
             chatFragment?.updatePosition(getCurrentPosition() ?: 0L)
         }
         Toast.makeText(requireContext(), R.string.kick_switched_back_toast, Toast.LENGTH_SHORT).show()
